@@ -24,7 +24,7 @@ _Intégration Home Assistant pour Veolia Eau (compatible avec https://www.eau.ve
 | `sensor`        | Affiche les informations de l'API Veolia            |
 | `switch`        | Switch d'activation/désactivation des alertes conso |
 | `text`          | Saisie des valeurs de réglages des alertes          |
-| `binary_sensor` | Affiche l'état des alertes conso                    |
+| `binary_sensor` | Indique si les alertes conso sont activées           |
 
 ### Données disponibles
 
@@ -61,6 +61,8 @@ Il existe 3 types d'alertes :
   - L'alerte logement vide se déclenche si une consommation d'eau est détectée alors que vous n'êtes pas chez vous.
 
 Informations supplémentaires :
+
+> Les entités binaires indiquent si une alerte est **activée** (seuil supérieur à 0), pas si un dépassement est en cours : Veolia gère le déclenchement et les notifications.
 
 > Les notifications d'alerte sont envoyées par Veolia directement par email et par SMS (aux coordonnées de contact renseignées dans votre compte Veolia).
 
