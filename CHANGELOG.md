@@ -9,6 +9,13 @@ Ce fichier est maintenu automatiquement par
 [release-please](https://github.com/googleapis/release-please) à partir des
 conventional commits.
 
+## [4.3.2](https://github.com/foXaCe/homeassistant_veolia/compare/v4.3.1...v4.3.2) (2026-12-05)
+
+
+### Fixed
+
+* **entities:** name the alert sensors as enabled state ([#81](https://github.com/foXaCe/homeassistant_veolia/issues/81)) ([6d537a8](https://github.com/foXaCe/homeassistant_veolia/commit/6d537a864486fc3a4ba997d13d4abaeb2eb5b2a8))
+
 ## [4.3.1](https://github.com/foXaCe/homeassistant_veolia/compare/v4.3.0...v4.3.1) (2026-10-14)
 
 
