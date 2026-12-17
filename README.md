@@ -135,6 +135,7 @@ Dans le résultat JSON, cherchez votre commune et examinez le champ `type_commun
 | `eau.veolia.fr`                        | Veolia France (national)                |
 | `eaudetm.monespace.eau.veolia.fr`      | Eau de Toulouse Métropole               |
 | `atlantic-eau.monespace.eau.veolia.fr` | Atlantic'eau (Loire-Atlantique)         |
+| `valyo.monespace.eau.veolia.fr`        | Valyo (Seine-et-Marne)                  |
 | `www.ea-pm.fr`                         | Eau de Perpignan Méditerranée Métropole |
 
 Votre portail n'est pas géré ? Voir [CONTRIBUTING.md](CONTRIBUTING.md#ajouter-un-portail)
