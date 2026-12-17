@@ -9,6 +9,13 @@ Ce fichier est maintenu automatiquement par
 [release-please](https://github.com/googleapis/release-please) à partir des
 conventional commits.
 
+## [4.4.0](https://github.com/foXaCe/homeassistant_veolia/compare/v4.3.2...v4.4.0) (2026-12-17)
+
+
+### Added
+
+* support the Valyo portal (Seine-et-Marne) ([#83](https://github.com/foXaCe/homeassistant_veolia/issues/83)) ([c557b26](https://github.com/foXaCe/homeassistant_veolia/commit/c557b26bdd01a454151604a1825507406dfd31f4))
+
 ## [4.3.2](https://github.com/foXaCe/homeassistant_veolia/compare/v4.3.1...v4.3.2) (2026-12-05)
 
 
