@@ -9,6 +9,13 @@ Ce fichier est maintenu automatiquement par
 [release-please](https://github.com/googleapis/release-please) à partir des
 conventional commits.
 
+## [4.5.0](https://github.com/foXaCe/homeassistant_veolia/compare/v4.4.0...v4.5.0) (2026-12-21)
+
+
+### Added
+
+* ask for the verification code Veolia sends on sign-in ([#89](https://github.com/foXaCe/homeassistant_veolia/issues/89)) ([ab3cd9e](https://github.com/foXaCe/homeassistant_veolia/commit/ab3cd9e2805ad0d2b5aa415fab056dea017739a8))
+
 ## [4.4.0](https://github.com/foXaCe/homeassistant_veolia/compare/v4.3.2...v4.4.0) (2026-12-17)
 
 
