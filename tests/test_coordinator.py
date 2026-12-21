@@ -11,7 +11,11 @@ import aiohttp
 from freezegun.api import FrozenDateTimeFactory
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
-from veolia_api.exceptions import VeoliaAPIError, VeoliaAPIInvalidCredentialsError
+from veolia_api.exceptions import (
+    VeoliaAPIChallengeError,
+    VeoliaAPIError,
+    VeoliaAPIInvalidCredentialsError,
+)
 from veolia_api.model import AlertSettings
 
 from custom_components.veolia.const import (
@@ -301,6 +305,29 @@ async def test_coordinator_auth_failed_triggers_reauth(
     flows = hass.config_entries.flow.async_progress()
     assert len(flows) == 1
     assert flows[0]["context"]["source"] == "reauth"
+
+
+async def test_coordinator_challenge_triggers_reauth(
+    recorder_mock: Recorder,
+    hass: HomeAssistant,
+    enable_custom_integrations: None,
+    mock_config_entry: MockConfigEntry,
+    mock_veolia_api: MagicMock,
+) -> None:
+    """A verification code only the user can give starts a reauth flow."""
+    mock_config_entry.add_to_hass(hass)
+    coordinator = VeoliaDataUpdateCoordinator(hass, mock_config_entry)
+    mock_veolia_api.fetch_all_data.side_effect = VeoliaAPIChallengeError(
+        "SMS_MFA", "s-1"
+    )
+
+    await coordinator.async_refresh()
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert coordinator.last_exception is not None
+    assert coordinator.last_exception.translation_key == "verification_required"
+    flows = hass.config_entries.flow.async_progress()
+    assert [f["context"]["source"] for f in flows] == ["reauth"]
 
 
 async def test_coordinator_update_failed_on_api_error(

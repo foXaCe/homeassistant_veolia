@@ -130,13 +130,14 @@ Dans le résultat JSON, cherchez votre commune et examinez le champ `type_commun
 
 ## Portails Veolia supportés
 
-| Hostname                               | Description                             |
-| -------------------------------------- | --------------------------------------- |
-| `eau.veolia.fr`                        | Veolia France (national)                |
-| `eaudetm.monespace.eau.veolia.fr`      | Eau de Toulouse Métropole               |
-| `atlantic-eau.monespace.eau.veolia.fr` | Atlantic'eau (Loire-Atlantique)         |
-| `valyo.monespace.eau.veolia.fr`        | Valyo (Seine-et-Marne)                  |
-| `www.ea-pm.fr`                         | Eau de Perpignan Méditerranée Métropole |
+| Hostname                                | Description                             |
+| --------------------------------------- | --------------------------------------- |
+| `eau.veolia.fr`                         | Veolia France (national)                |
+| `eaudetm.monespace.eau.veolia.fr`       | Eau de Toulouse Métropole               |
+| `atlantic-eau.monespace.eau.veolia.fr`  | Atlantic'eau (Loire-Atlantique)         |
+| `valyo.monespace.eau.veolia.fr`         | Valyo (Seine-et-Marne)                  |
+| `eaux-de-dinan.monespace.eau.veolia.fr` | Eaux de Dinan                           |
+| `www.ea-pm.fr`                          | Eau de Perpignan Méditerranée Métropole |
 
 Votre portail n'est pas géré ? Voir [CONTRIBUTING.md](CONTRIBUTING.md#ajouter-un-portail)
 
@@ -149,7 +150,17 @@ pas le contexte de l'appelant. Sur les comptes migrés, l'attribut `phone_number
 du pool est un bouchon non vérifié (`+33600000000`) : le code n'arrive jamais et
 le challenge ne peut pas aboutir. Le compte n'a pourtant aucune MFA configurée.
 
-`REFRESH_TOKEN_AUTH` n'est pas un flux de connexion : Cognito ne l'évalue pas au
+**Code de vérification.** Quand le code arrive — Veolia l'envoie souvent par
+e-mail, dans un message signalant une « activité suspecte », même si le challenge
+s'appelle `SMS_MFA` —, l'intégration le demande dans une étape « Code de
+vérification » à l'ajout, à la reconfiguration ou à la ré-authentification. Il
+est valable 15 minutes ; passé ce délai, l'intégration se reconnecte et Veolia en
+envoie un nouveau. La connexion ainsi validée fournit un jeton de rafraîchissement,
+enregistré à côté du mot de passe : l'intégration renouvelle son accès par ce jeton
+et ne repasse par le mot de passe qu'à son expiration. Si Veolia redemande alors
+un code, Home Assistant propose une ré-authentification pour le saisir.
+
+**Jeton de rafraîchissement (si le code n'arrive jamais).** `REFRESH_TOKEN_AUTH` n'est pas un flux de connexion : Cognito ne l'évalue pas au
 risque. Un jeton obtenu depuis un contexte déjà connu authentifie donc depuis
 n'importe quelle adresse.
 

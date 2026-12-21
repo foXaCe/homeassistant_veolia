@@ -9,6 +9,7 @@ import aiohttp
 import probatio as vol
 from veolia_api import VeoliaAPI
 from veolia_api.exceptions import (
+    VeoliaAPIChallengeCodeError,
     VeoliaAPIChallengeError,
     VeoliaAPIInvalidCredentialsError,
 )
@@ -84,6 +85,19 @@ STEP_TOKEN_SCHEMA = vol.Schema(
     }
 )
 
+CONF_CODE = "code"
+
+STEP_CODE_SCHEMA = vol.Schema(
+    {
+        vol.Required(CONF_CODE): TextSelector(
+            TextSelectorConfig(type=TextSelectorType.TEXT, autocomplete="one-time-code")
+        ),
+    }
+)
+
+# Challenges answered with a code the user received (by SMS or e-mail).
+ANSWERABLE_CHALLENGES = ("SMS_MFA", "EMAIL_OTP", "SOFTWARE_TOKEN_MFA")
+
 STEP_REAUTH_SCHEMA = vol.Schema(
     {
         vol.Required(CONF_PASSWORD): TextSelector(
@@ -105,6 +119,13 @@ class VeoliaFlowHandler(ConfigFlow, domain=DOMAIN):
         self._postal_code: str | None = None
         self._communes: list[dict[str, Any]] = []
         self._portal_url: str | None = None
+        # A sign-in waiting for the verification code Veolia sent: the client
+        # that started it, its challenge, the credentials, and the step that
+        # will save the entry once the code is accepted.
+        self._challenge_api: VeoliaAPI | None = None
+        self._challenge: VeoliaAPIChallengeError | None = None
+        self._challenge_input: dict[str, Any] = {}
+        self._challenge_origin = ""
 
     @staticmethod
     @callback
@@ -171,7 +192,11 @@ class VeoliaFlowHandler(ConfigFlow, domain=DOMAIN):
                 account_id = api.account_data.id_abonnement
                 return (str(account_id) if account_id else fallback_id, None)
         except VeoliaAPIChallengeError as err:
-            LOGGER.error("Veolia demanded the %s challenge", err.challenge_name)
+            LOGGER.warning("Veolia demanded the %s challenge", err.challenge_name)
+            if err.session and err.challenge_name in ANSWERABLE_CHALLENGES:
+                self._challenge_api = api
+                self._challenge = err
+                return None, "code_required"
             return None, "mfa_challenge"
         except VeoliaAPIInvalidCredentialsError:
             return None, "invalid_credentials"
@@ -311,12 +336,9 @@ class VeoliaFlowHandler(ConfigFlow, domain=DOMAIN):
                 self._portal_url,
             )
             if error is None:
-                await self.async_set_unique_id(account_id)
-                self._abort_if_unique_id_configured()
-                return self.async_create_entry(
-                    title=user_input[CONF_USERNAME],
-                    data={**user_input, CONF_PORTAL_URL: self._portal_url},
-                )
+                return await self._async_save("credentials", account_id, user_input)
+            if error == "code_required":
+                return await self._async_ask_code("credentials", user_input)
             errors["base"] = error
 
         return self.async_show_form(
@@ -347,12 +369,9 @@ class VeoliaFlowHandler(ConfigFlow, domain=DOMAIN):
                 entry.data.get(CONF_PORTAL_URL),
             )
             if error is None:
-                await self.async_set_unique_id(account_id)
-                self._abort_if_unique_id_mismatch()
-                return self.async_update_reload_and_abort(
-                    entry,
-                    data=self._switched_data(entry, user_input),
-                )
+                return await self._async_save("reconfigure", account_id, user_input)
+            if error == "code_required":
+                return await self._async_ask_code("reconfigure", user_input)
             errors["base"] = error
 
         return self.async_show_form(
@@ -401,12 +420,103 @@ class VeoliaFlowHandler(ConfigFlow, domain=DOMAIN):
         carries one, so switching has to drop what it replaces.
         """
         data: dict[str, Any] = {CONF_PORTAL_URL: entry.data.get(CONF_PORTAL_URL)}
-        if CONF_REFRESH_TOKEN in user_input:
-            data[CONF_REFRESH_TOKEN] = user_input[CONF_REFRESH_TOKEN]
-        else:
+        if CONF_USERNAME in user_input:
             data[CONF_USERNAME] = user_input[CONF_USERNAME]
             data[CONF_PASSWORD] = user_input[CONF_PASSWORD]
+        if user_input.get(CONF_REFRESH_TOKEN):
+            # Alone for the token method; beside the password once a
+            # verification code was answered (see async_step_verification_code).
+            data[CONF_REFRESH_TOKEN] = user_input[CONF_REFRESH_TOKEN]
         return data
+
+    async def _async_save(
+        self, origin: str, account_id: str | None, credentials: dict[str, Any]
+    ) -> ConfigFlowResult:
+        """Create or update the entry once the account has authenticated."""
+        await self.async_set_unique_id(account_id)
+        if origin == "credentials":
+            self._abort_if_unique_id_configured()
+            return self.async_create_entry(
+                title=credentials[CONF_USERNAME],
+                data={**credentials, CONF_PORTAL_URL: self._portal_url},
+            )
+        self._abort_if_unique_id_mismatch()
+        entry = (
+            self._get_reauth_entry()
+            if origin == "reauth"
+            else self._get_reconfigure_entry()
+        )
+        return self.async_update_reload_and_abort(
+            entry, data=self._switched_data(entry, credentials)
+        )
+
+    async def _async_ask_code(
+        self, origin: str, credentials: dict[str, Any]
+    ) -> ConfigFlowResult:
+        """Remember the challenged sign-in and ask for the code Veolia sent."""
+        self._challenge_origin = origin
+        self._challenge_input = credentials
+        return await self.async_step_verification_code()
+
+    async def async_step_verification_code(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Answer the sign-in challenge with the code Veolia sent.
+
+        Veolia names it an SMS challenge but often sends the code by e-mail,
+        as a "suspicious activity" notice. The refresh token the answered
+        sign-in returns is saved beside the password: renewing through it
+        spares the password sign-ins that would be challenged again.
+        """
+        errors: dict[str, str] = {}
+        api, challenge = self._challenge_api, self._challenge
+        if user_input is not None and api is not None and challenge is not None:
+            try:
+                if await api.respond_to_challenge(challenge, user_input[CONF_CODE]):
+                    account_id = api.account_data.id_abonnement
+                    return await self._async_save(
+                        self._challenge_origin,
+                        str(account_id) if account_id else None,
+                        {
+                            **self._challenge_input,
+                            CONF_REFRESH_TOKEN: api.refresh_token,
+                        },
+                    )
+                errors["base"] = "unknown"
+            except VeoliaAPIChallengeCodeError as err:
+                if not err.expired:
+                    errors["base"] = "invalid_code"
+                else:
+                    # The session is gone: signing in again sends a new code.
+                    _, error = await self._async_validate(
+                        self._challenge_input[CONF_USERNAME],
+                        self._challenge_input[CONF_PASSWORD],
+                        self._portal_url_for(self._challenge_origin),
+                    )
+                    errors["base"] = (
+                        "code_expired"
+                        if error == "code_required"
+                        else error or "unknown"
+                    )
+            except VeoliaAPIChallengeError:
+                errors["base"] = "mfa_challenge"
+            except Exception:  # noqa: BLE001
+                LOGGER.debug("Unknown exception answering the challenge", exc_info=True)
+                errors["base"] = "unknown"
+
+        return self.async_show_form(
+            step_id="verification_code",
+            data_schema=STEP_CODE_SCHEMA,
+            errors=errors,
+        )
+
+    def _portal_url_for(self, origin: str) -> str | None:
+        """Return the portal of the sign-in being completed."""
+        if origin == "reauth":
+            return self._get_reauth_entry().data.get(CONF_PORTAL_URL)
+        if origin == "reconfigure":
+            return self._get_reconfigure_entry().data.get(CONF_PORTAL_URL)
+        return self._portal_url
 
     async def async_step_reauth(
         self, entry_data: Mapping[str, Any]
@@ -436,19 +546,14 @@ class VeoliaFlowHandler(ConfigFlow, domain=DOMAIN):
                 user_input[CONF_PASSWORD],
                 reauth_entry.data.get(CONF_PORTAL_URL),
             )
+            credentials = {
+                CONF_USERNAME: username,
+                CONF_PASSWORD: user_input[CONF_PASSWORD],
+            }
             if error is None:
-                await self.async_set_unique_id(account_id)
-                self._abort_if_unique_id_mismatch()
-                return self.async_update_reload_and_abort(
-                    reauth_entry,
-                    data=self._switched_data(
-                        reauth_entry,
-                        {
-                            CONF_USERNAME: username,
-                            CONF_PASSWORD: user_input[CONF_PASSWORD],
-                        },
-                    ),
-                )
+                return await self._async_save("reauth", account_id, credentials)
+            if error == "code_required":
+                return await self._async_ask_code("reauth", credentials)
             errors["base"] = error
 
         return self.async_show_form(

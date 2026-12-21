@@ -9,7 +9,11 @@ from typing import TYPE_CHECKING
 
 import aiohttp
 from veolia_api import VeoliaAPI
-from veolia_api.exceptions import VeoliaAPIError, VeoliaAPIInvalidCredentialsError
+from veolia_api.exceptions import (
+    VeoliaAPIChallengeError,
+    VeoliaAPIError,
+    VeoliaAPIInvalidCredentialsError,
+)
 
 from homeassistant.const import (
     CONF_PASSWORD,
@@ -107,9 +111,10 @@ class VeoliaDataUpdateCoordinator(DataUpdateCoordinator[VeoliaModel]):
             update_interval=timedelta(hours=scan_interval),
         )
         LOGGER.debug("Initializing client VeoliaAPI")
-        # An entry created through the refresh-token step holds no credentials:
-        # its portal challenges password sign-ins with a code it cannot deliver.
-        # The library picks REFRESH_TOKEN_AUTH when a token is passed.
+        # An entry created through the refresh-token step holds no credentials.
+        # One whose sign-in answered a verification code holds the password and
+        # the refresh token that sign-in returned: the library renews through
+        # the token and only falls back to the password once it expires.
         portal_url = entry.data.get(CONF_PORTAL_URL)
         self.client_api = VeoliaAPI(
             username=entry.data.get(CONF_USERNAME, ""),
@@ -165,6 +170,13 @@ class VeoliaDataUpdateCoordinator(DataUpdateCoordinator[VeoliaModel]):
 
         try:
             await self.client_api.fetch_all_data(start_date, end_date)
+        except VeoliaAPIChallengeError as exception:
+            # Veolia wants a verification code: only the reauth flow can ask
+            # the user for it, so this is not left to retry every cycle.
+            raise ConfigEntryAuthFailed(
+                translation_domain=DOMAIN,
+                translation_key="verification_required",
+            ) from exception
         except VeoliaAPIInvalidCredentialsError as exception:
             # Bad credentials → trigger the reauthentication flow.
             raise ConfigEntryAuthFailed(

@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import aiohttp
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 from veolia_api.exceptions import (
+    VeoliaAPIChallengeCodeError,
     VeoliaAPIChallengeError,
     VeoliaAPIInvalidCredentialsError,
 )
@@ -752,3 +753,193 @@ async def test_reauth_token_replaces_the_stored_token(
 
     assert result["type"] is FlowResultType.ABORT
     assert entry.data[CONF_REFRESH_TOKEN] == MOCK_REFRESH_TOKEN
+
+
+# --------------------------------------------------------------------------
+# Verification code (answerable challenge)
+# --------------------------------------------------------------------------
+
+ANSWERABLE = VeoliaAPIChallengeError("SMS_MFA", "session-1")
+
+
+def _arm_challenge(api: MagicMock) -> None:
+    """Make the password sign-in challenged, and the code accepted."""
+    api.login.side_effect = ANSWERABLE
+    api.respond_to_challenge = AsyncMock(return_value=True)
+    api.refresh_token = "kept-refresh"
+
+
+async def _credentials_to_code(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> dict:
+    result = await _start_to_auth_method(hass, aioclient_mock)
+    result = await _pick(hass, result, "credentials")
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {CONF_USERNAME: MOCK_USERNAME, CONF_PASSWORD: MOCK_PASSWORD},
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "verification_code"
+    return result
+
+
+async def test_challenge_asks_for_the_code_and_keeps_the_token(
+    recorder_mock: Recorder,
+    hass: HomeAssistant,
+    enable_custom_integrations: None,
+    aioclient_mock: AiohttpClientMocker,
+    mock_veolia_api: MagicMock,
+) -> None:
+    """The emailed code completes setup; the token is saved beside the password."""
+    _arm_challenge(mock_veolia_api)
+    result = await _credentials_to_code(hass, aioclient_mock)
+
+    mock_veolia_api.login.side_effect = None
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"code": "123456"}
+    )
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"][CONF_USERNAME] == MOCK_USERNAME
+    assert result["data"][CONF_PASSWORD] == MOCK_PASSWORD
+    assert result["data"][CONF_REFRESH_TOKEN] == "kept-refresh"
+    mock_veolia_api.respond_to_challenge.assert_awaited_once_with(ANSWERABLE, "123456")
+
+
+async def test_wrong_code_is_asked_again(
+    recorder_mock: Recorder,
+    hass: HomeAssistant,
+    enable_custom_integrations: None,
+    aioclient_mock: AiohttpClientMocker,
+    mock_veolia_api: MagicMock,
+) -> None:
+    _arm_challenge(mock_veolia_api)
+    result = await _credentials_to_code(hass, aioclient_mock)
+    mock_veolia_api.respond_to_challenge.side_effect = VeoliaAPIChallengeCodeError(
+        "nope", expired=False
+    )
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"code": "000000"}
+    )
+
+    assert result["step_id"] == "verification_code"
+    assert result["errors"] == {"base": "invalid_code"}
+
+
+async def test_expired_code_signs_in_again_for_a_new_one(
+    recorder_mock: Recorder,
+    hass: HomeAssistant,
+    enable_custom_integrations: None,
+    aioclient_mock: AiohttpClientMocker,
+    mock_veolia_api: MagicMock,
+) -> None:
+    _arm_challenge(mock_veolia_api)
+    result = await _credentials_to_code(hass, aioclient_mock)
+    mock_veolia_api.respond_to_challenge.side_effect = VeoliaAPIChallengeCodeError(
+        "expired", expired=True
+    )
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"code": "123456"}
+    )
+
+    assert result["step_id"] == "verification_code"
+    assert result["errors"] == {"base": "code_expired"}
+    assert mock_veolia_api.login.await_count == 2
+
+
+async def test_code_step_reports_other_failures(
+    recorder_mock: Recorder,
+    hass: HomeAssistant,
+    enable_custom_integrations: None,
+    aioclient_mock: AiohttpClientMocker,
+    mock_veolia_api: MagicMock,
+) -> None:
+    _arm_challenge(mock_veolia_api)
+    result = await _credentials_to_code(hass, aioclient_mock)
+
+    for outcome, expected in (
+        (False, "unknown"),
+        (VeoliaAPIChallengeError("NEW_PASSWORD_REQUIRED"), "mfa_challenge"),
+        (RuntimeError("boom"), "unknown"),
+    ):
+        if isinstance(outcome, bool):
+            mock_veolia_api.respond_to_challenge.side_effect = None
+            mock_veolia_api.respond_to_challenge.return_value = outcome
+        else:
+            mock_veolia_api.respond_to_challenge.side_effect = outcome
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"code": "1"}
+        )
+        assert result["errors"] == {"base": expected}
+
+
+async def test_reauth_answers_the_code(
+    recorder_mock: Recorder,
+    hass: HomeAssistant,
+    enable_custom_integrations: None,
+    mock_veolia_api: MagicMock,
+) -> None:
+    """A challenged reauth keeps the password and adds the refresh token."""
+    entry = MockConfigEntry(
+        domain=DOMAIN, version=2, unique_id=MOCK_ACCOUNT_ID, data=MOCK_CONFIG_ENTRY_DATA
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    _arm_challenge(mock_veolia_api)
+    result = await entry.start_reauth_flow(hass)
+    result = await _pick(hass, result, "reauth_confirm")
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_PASSWORD: MOCK_PASSWORD}
+    )
+    assert result["step_id"] == "verification_code"
+
+    mock_veolia_api.login.side_effect = None
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"code": "123456"}
+    )
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reauth_successful"
+    assert entry.data[CONF_PASSWORD] == MOCK_PASSWORD
+    assert entry.data[CONF_REFRESH_TOKEN] == "kept-refresh"
+
+
+async def test_reconfigure_answers_the_code(
+    recorder_mock: Recorder,
+    hass: HomeAssistant,
+    enable_custom_integrations: None,
+    mock_veolia_api: MagicMock,
+) -> None:
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id=MOCK_ACCOUNT_ID,
+        data={CONF_REFRESH_TOKEN: MOCK_REFRESH_TOKEN, CONF_PORTAL_URL: None},
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    _arm_challenge(mock_veolia_api)
+    result = await entry.start_reconfigure_flow(hass)
+    result = await _pick(hass, result, "reconfigure_credentials")
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {CONF_USERNAME: MOCK_USERNAME, CONF_PASSWORD: MOCK_PASSWORD},
+    )
+    assert result["step_id"] == "verification_code"
+
+    mock_veolia_api.login.side_effect = None
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"code": "123456"}
+    )
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert result["type"] is FlowResultType.ABORT
+    assert entry.data[CONF_USERNAME] == MOCK_USERNAME
+    assert entry.data[CONF_REFRESH_TOKEN] == "kept-refresh"
