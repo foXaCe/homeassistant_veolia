@@ -9,6 +9,13 @@ Ce fichier est maintenu automatiquement par
 [release-please](https://github.com/googleapis/release-please) à partir des
 conventional commits.
 
+## [4.6.0](https://github.com/foXaCe/homeassistant_veolia/compare/v4.5.0...v4.6.0) (2026-12-26)
+
+
+### Added
+
+* support the Odici and SOBASS portals ([#92](https://github.com/foXaCe/homeassistant_veolia/issues/92)) ([3c313d2](https://github.com/foXaCe/homeassistant_veolia/commit/3c313d25f99e6cb3c89c5e4296687032d47039b1))
+
 ## [4.5.0](https://github.com/foXaCe/homeassistant_veolia/compare/v4.4.0...v4.5.0) (2026-12-21)
 
 
