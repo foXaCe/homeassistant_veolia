@@ -17,6 +17,8 @@ set -u
 #   VEOLIA_CLIENT_ID=91a3v5b3pef8cjbb3s0pdrnm2   Atlantic'eau (Loire-Atlantique)
 #   VEOLIA_CLIENT_ID=r8eglfhksjhp6v1b0qehbb375   Valyo (Seine-et-Marne)
 #   VEOLIA_CLIENT_ID=60ou1e3jfbtfo5a5duucf6vu64  Eaux de Dinan
+#   VEOLIA_CLIENT_ID=3nf1o8d5bdf243l71m4gb60bg0  Odici (Villefranche Beaujolais Saône)
+#   VEOLIA_CLIENT_ID=433kr2k9n661mnvr0io3g3a3vb  SOBASS (Bassin d'Arcachon Sud)
 #   VEOLIA_CLIENT_ID=54e8dri103e65defj6p67eolli   Eau de Perpignan Mediterranee
 CLIENT_ID="${VEOLIA_CLIENT_ID:-3kghade1fg54739kj8pkbova8j}"
 
