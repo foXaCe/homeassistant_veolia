@@ -137,6 +137,8 @@ Dans le résultat JSON, cherchez votre commune et examinez le champ `type_commun
 | `atlantic-eau.monespace.eau.veolia.fr`  | Atlantic'eau (Loire-Atlantique)         |
 | `valyo.monespace.eau.veolia.fr`         | Valyo (Seine-et-Marne)                  |
 | `eaux-de-dinan.monespace.eau.veolia.fr` | Eaux de Dinan                           |
+| `odici.monespace.eau.veolia.fr`         | Odici (Villefranche Beaujolais Saône)   |
+| `sobass.monespace.eau.veolia.fr`        | SOBASS (Bassin d'Arcachon Sud)          |
 | `www.ea-pm.fr`                          | Eau de Perpignan Méditerranée Métropole |
 
 Votre portail n'est pas géré ? Voir [CONTRIBUTING.md](CONTRIBUTING.md#ajouter-un-portail)
